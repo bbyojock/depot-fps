@@ -1,0 +1,27 @@
+{
+  "name": "depot-fps",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "textures": "node tools/textures.mjs",
+    "bake": "node --experimental-strip-types tools/export.ts && g++ -O3 -march=native -ffast-math -std=c++17 -pthread baker/bake.cpp -o baker/bake && ./baker/bake",
+    "dev": "vite",
+    "server": "wrangler dev --port 8787",
+    "build": "vite build",
+    "preview": "vite preview",
+    "deploy": "vite build && wrangler deploy",
+    "test": "node --experimental-strip-types tests/sim.test.ts"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.6",
+    "typescript": "^7.1.2",
+    "@types/three": "^0.188.0",
+    "sharp": "^0.35.6",
+    "playwright": "^1.56.1",
+    "wrangler": "^4.177.0",
+    "@cloudflare/workers-types": "^5.20261227.1"
+  }
+}
