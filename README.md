@@ -3,15 +3,17 @@
 햇빛이 드는 40×28 m 창고 아레나에서 AI 봇과 5라운드 선승으로 붙는 1인칭 슈터.
 CPU 패스트레이서로 구워낸 라이트맵·앰비언트 프로브와 절차 생성 PBR 텍스처를 WebGL 2 셰이더로 그립니다.
 
-- 라이브 데모 (GitHub Pages): https://bbyojock.github.io/depot-fps/
+- **라이브 온라인 데모 (Cloudflare Workers + Durable Objects)**: https://depot-fps.bbojock.workers.dev/
+- 정적 미러 (GitHub Pages · 오프라인 봇전 전용): https://bbyojock.github.io/depot-fps/
 - 스튜디오: https://bbojockstudio.pages.dev/
 
-## GitHub Pages 데모에서 되는 것
+## 라이브 데모에서 되는 것
 
-- **오프라인 봇전 1v1 / 2v2** — 정적 사이트만으로 바로 플레이됩니다. 첫 방문 뒤에는 서비스 워커가 모든 에셋을 캐시해 오프라인에서도 동작합니다.
+- **온라인 1v1 / 2v2** — Cloudflare Workers + Durable Objects(`Lobby`, `Room`) 권위 서버로 빠른 대전, 5자리 방 코드 대전, 재접속, 서버 봇 채우기, 전적(리더보드, `GET /api/leaderboard`)이 동작합니다. 메뉴에 `온라인 서버 연결됨`이 표시되고 온라인 버튼이 활성화됩니다.
+- **오프라인 봇전 1v1 / 2v2** — 서버 없이도 바로 플레이됩니다. 첫 방문 뒤에는 서비스 워커가 모든 에셋을 캐시해 오프라인에서도 동작합니다.
 - 그래픽 품질 4단계(낮음·중간·높음·최상), 봇 난이도 3단계, 마우스 감도 설정.
 
-GitHub Pages에는 서버가 없으므로 **온라인 빠른 대전·방 코드 대전·전적(리더보드)은 비활성화**됩니다. 이 기능들은 아래 Cloudflare Workers + Durable Objects 백엔드를 배포해야 동작합니다.
+GitHub Pages 미러(`https://bbyojock.github.io/depot-fps/`)는 정적 사이트라 **온라인 빠른 대전·방 코드 대전·전적은 비활성화**되고 오프라인 봇전만 가능합니다. 온라인 기능은 위 Cloudflare Workers 데모를 사용하세요.
 
 ## GitHub Pages 배포
 
@@ -42,9 +44,11 @@ OG 공유 이미지는 `public/og.jpg`를 빌드가 그대로 `dist/og.jpg`로 �
 
 ## Cloudflare 배포 (온라인 멀티플레이·전적 포함)
 
-    npx wrangler login
-    npm run deploy
-    npx wrangler secret put SECRET
+현재 라이브 배포: https://depot-fps.bbojock.workers.dev/ (Worker `depot-fps`, SQLite Durable Objects `Room`·`Lobby`)
+
+    npm run build
+    npx wrangler deploy
+    npx wrangler secret put SECRET       # 세션 토큰 HMAC 서명용 32바이트 랜덤 시크릿 (저장소에 적지 않음)
 
 ## 테스트
 
