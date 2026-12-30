@@ -13,6 +13,12 @@ CPU 패스트레이서로 구워낸 라이트맵·앰비언트 프로브와 절�
 
 GitHub Pages에는 서버가 없으므로 **온라인 빠른 대전·방 코드 대전·전적(리더보드)은 비활성화**됩니다. 이 기능들은 아래 Cloudflare Workers + Durable Objects 백엔드를 배포해야 동작합니다.
 
+## GitHub Pages 배포
+
+`main` 브랜치에 푸시하면 `.github/workflows/pages.yml`이 `npm ci` → `npm run build` 후 `dist/`를 GitHub Pages에 배포합니다. (저장소 Settings → Pages → Source: GitHub Actions)
+
+OG 공유 이미지는 `public/og.jpg`를 빌드가 그대로 `dist/og.jpg`로 복사합니다.
+
 ## 구조
 
     shared/  맵, 결정론적 이동, 권위 매치 규칙, 봇   (클라이언트·서버 공용)
@@ -21,7 +27,8 @@ GitHub Pages에는 서버가 없으므로 **온라인 빠른 대전·방 코드 
     baker/   C++ CPU 패스트레이서 (라이트맵, 앰비언트 큐브 프로브)
     tools/   절차적 PBR 텍스처(Sharp), 베이크 씬 내보내기
     public/assets/  구워진 lightmap.bin(9.4MB)·probes.bin·WebP PBR 텍스처
-    docs/    vite build 결과물 (GitHub Pages가 이 폴더를 정적으로 서빙)
+    public/og.jpg   Open Graph 공유 이미지
+    .github/workflows/pages.yml  GitHub Pages 자동 배포 워크플로
 
 ## 실행
 
@@ -32,11 +39,6 @@ GitHub Pages에는 서버가 없으므로 **온라인 빠른 대전·방 코드 
 
 구워진 텍스처와 라이트맵이 `public/assets`에 들어 있어 바로 빌드됩니다.
 맵(`shared/map.ts`)을 바꾸면 `npm run bake`(g++ 필요, 2코어 기준 약 8분)를 다시 실행하세요.
-
-빌드 결과를 GitHub Pages용 `docs/`로 복사:
-
-    npm run build
-    rm -rf docs && cp -r dist docs && touch docs/.nojekyll
 
 ## Cloudflare 배포 (온라인 멀티플레이·전적 포함)
 
