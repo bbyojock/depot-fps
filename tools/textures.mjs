@@ -41,15 +41,32 @@ const mats={
     const c=col(s?[215,166,20]:[28,27,25],[118,112,100],wear);return{c:c.map(x=>x*(0.8+n*0.35)),h:0.6-wear*0.1+n*0.05,r:0.55+wear*0.3,m:0};},
   roof(u,v){const rib=clamp(Math.sin(u*Math.PI*2*8)*1.5*0.5+0.5),n=fbm(u,v,6,71,6);const c=col([112,114,112],[138,138,134],n).map(x=>x*(0.85+rib*0.2));
     return{c,h:0.2+rib*0.6,r:0.6+n*0.2,m:0.4};},
+  sand(u,v){const n=fbm(u,v,5,81,7),g=noise(u,v,300,82),rip=Math.sin((v*14+fbm(u,v,4,83)*2.5)*Math.PI*2)*0.5+0.5,peb=step(0.8,0.86,noise(u,v,90,84));
+    const c=col([172,138,92],[208,176,126],n).map(x=>x*(0.86+g*0.26+rip*0.05)*(1-peb*0.3));return{c,h:0.4+rip*0.2+n*0.2+peb*0.2,r:0.92,m:0};},
+  snow(u,v){const n=fbm(u,v,4,91,7),g=noise(u,v,400,92),tr=step(0.55,0.75,fbm(u,v,7,93,5));
+    const c=col([224,230,240],[246,248,252],n).map(x=>x*(0.95+g*0.08)*(1-tr*0.07));return{c,h:0.5+n*0.35-tr*0.2,r:clamp(0.55+(g-0.5)*0.5),m:0};},
+  asphalt(u,v){const n=fbm(u,v,5,101,6),g=noise(u,v,330,102),ag=step(0.68,0.8,noise(u,v,200,103)),crack=(1-step(0,0.007,Math.abs(fbm(u,v,4,104,6)-0.5)))*step(0.48,0.66,fbm(u,v,3,105));
+    const c=col([52,53,56],[82,81,80],n).map(x=>x*(0.8+g*0.4+ag*0.45)*(1-crack*0.6));return{c,h:0.5+g*0.2+ag*0.15-crack*0.3,r:clamp(0.82-n*0.12),m:0};},
+  stone(u,v){const rows=6,row=Math.floor(v*rows),x=u*4+(row%2)*0.5,bx=Math.floor(x)%4,fx=x-Math.floor(x),fy=v*rows-row,n=fbm(u,v,10,111,6),g=fbm(u,v,128,112,3);
+    const edge=Math.min(fx/4,(1-fx)/4,fy/rows,(1-fy)/rows)+(fbm(u,v,48,113,3)-0.5)*0.012,blk=step(0.002,0.008,edge),id=hash(bx,row,114);
+    const c=col([128,112,86],col([176,146,102],[196,170,128],id),blk).map(x=>x*(0.72+n*0.5+g*0.14));return{c,h:mix(0.3,0.62+n*0.25,blk),r:0.9,m:0};},
+  gun(u,v){const br=noise(u*0.06,v,600,121),n=fbm(u,v,8,122,6),wear=step(0.64,0.78,fbm(u,v,14,123,6)),sc=step(0.83,0.9,noise(u,v*0.04,300,124))*step(0.55,0.7,n);
+    const c=col([150,152,156],[235,232,226],Math.max(wear*0.55,sc)).map(x=>x*(0.85+br*0.2+n*0.1));return{c,h:0.5+br*0.08,r:clamp(0.42-wear*0.18+(n-0.5)*0.4),m:0.8};},
+  poly(u,v){const g=noise(u,v,256,131),n=fbm(u,v,6,132,5),sc=step(0.82,0.9,noise(u*0.05,v,400,133))*step(0.55,0.7,n);
+    const c=col([200,200,200],[240,240,240],n).map(x=>x*(0.9+g*0.14+sc*0.3));return{c,h:0.4+g*0.35,r:clamp(0.55+(g-0.5)*0.25-sc*0.2),m:0};},
+  grain(u,v){const w=noise(u,v,5,141),g=fbm(u*0.1,v+w*0.04,90,142,4),n=fbm(u,v,6,143,6);
+    const c=col([96,44,18],[176,96,42],g*0.8+n*0.3).map(x=>x*(0.8+noise(u*0.2,v,200,144)*0.3));return{c,h:0.5+g*0.15,r:clamp(0.34+(n-0.5)*0.4),m:0};},
 };
+const only=process.argv.slice(2);
 for(const [name,fn] of Object.entries(mats)){
+  if(only.length&&!only.includes(name)) continue;
   const al=Buffer.alloc(S*S*3),rmh=Buffer.alloc(S*S*3),nm=Buffer.alloc(S*S*3),H=new Float32Array(S*S);
   for(let y=0;y<S;y++)for(let x=0;x<S;x++){
     const p=fn(x/S,y/S),i=y*S+x;H[i]=p.h;
     for(let k=0;k<3;k++)al[i*3+k]=clamp(p.c[k]/255)*255;
     rmh[i*3]=clamp(p.r)*255;rmh[i*3+1]=clamp(p.m)*255;rmh[i*3+2]=clamp(p.h)*255;
   }
-  const depth={brick:9,metal:14,wood:9,roof:14,floor:5,wall:5,rust:4,hazard:3}[name];
+  const depth={brick:9,metal:14,wood:9,roof:14,floor:5,wall:5,rust:4,hazard:3,sand:5,snow:4,asphalt:4,stone:9,gun:1.2,poly:2,grain:2}[name];
   for(let y=0;y<S;y++)for(let x=0;x<S;x++){
     const h=(a,b)=>H[((b+S)%S)*S+((a+S)%S)];
     const nx=-(h(x+1,y)-h(x-1,y))*depth, ny=-(h(x,y+1)-h(x,y-1))*depth, l=Math.hypot(nx,ny,1), i=(y*S+x)*3;
