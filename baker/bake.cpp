@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
+#include <string>
 #include <thread>
 #include <vector>
 using std::vector;
@@ -74,8 +75,8 @@ static V gather(V p,V n,int spp,Rng&g){
 template<class F>static void parallel(int n,F f){std::atomic<int>next{0};vector<std::thread>t;for(unsigned k=0;k<std::thread::hardware_concurrency();k++)t.emplace_back([&]{for(int i;(i=next++)<n;)f(i);});for(auto&x:t)x.join();}
 static void rgbe(V c,uint8_t*o){float m=std::max(c.x,std::max(c.y,c.z));if(m<1e-5f){o[0]=o[1]=o[2]=o[3]=0;return;}int e;float s=std::frexp(m,&e)*256.f/m;o[0]=c.x*s;o[1]=c.y*s;o[2]=c.z*s;o[3]=e+128;}
 int main(int argc,char**argv){
-  int spp=argc>1?atoi(argv[1]):144;
-  std::ifstream f("baker/scene.txt");int A,n;int pn[3];V pmn,pmx;
+  std::string id=argc>1?argv[1]:"depot";int spp=argc>2?atoi(argv[2]):64;
+  std::ifstream f("baker/scenes/"+id+".txt");int A,n;int pn[3];V pmn,pmx;
   f>>A>>pn[0]>>pn[1]>>pn[2]>>pmn.x>>pmn.y>>pmn.z>>pmx.x>>pmx.y>>pmx.z;
   auto rv=[&](V&v){f>>v.x>>v.y>>v.z;};
   rv(sunD);rv(sunC);rv(skyC);f>>n;B.resize(n);for(auto&b:B){rv(b.mn);rv(b.mx);rv(b.alb);}
@@ -101,7 +102,7 @@ int main(int argc,char**argv){
     int d=++done;if(d%200==0)fprintf(stderr,"face %d/%zu\n",d,F.size());
   });
   vector<uint8_t>out(A*A*4);for(int i=0;i<A*A;i++)rgbe(img[i],&out[i*4]);
-  std::ofstream("public/assets/lightmap.bin",std::ios::binary).write((char*)out.data(),out.size());
+  std::ofstream("public/assets/lm_"+id+".bin",std::ios::binary).write((char*)out.data(),out.size());
   // probes: x segments hold the six ambient-cube directions
   int PX=pn[0]*6;vector<uint8_t>pr(PX*pn[1]*pn[2]*4);
   const V dirs[6]={{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
@@ -109,8 +110,8 @@ int main(int argc,char**argv){
     int i=k%pn[0],j=(k/pn[0])%pn[1],l=k/(pn[0]*pn[1]);Rng g{0xD1B54A32D192ED03ull*(k+1)};
     V p{pmn.x+(pmx.x-pmn.x)*i/(pn[0]-1),pmn.y+(pmx.y-pmn.y)*j/(pn[1]-1),pmn.z+(pmx.z-pmn.z)*l/(pn[2]-1)};
     for(int up=0;up<12&&inside(p);up++)p.y+=0.3f;
-    for(int d=0;d<6;d++)rgbe(gather(p,dirs[d],100,g),&pr[((l*pn[1]+j)*PX+d*pn[0]+i)*4]);
+    for(int d=0;d<6;d++)rgbe(gather(p,dirs[d],64,g),&pr[((l*pn[1]+j)*PX+d*pn[0]+i)*4]);
   });
-  std::ofstream("public/assets/probes.bin",std::ios::binary).write((char*)pr.data(),pr.size());
+  std::ofstream("public/assets/pr_"+id+".bin",std::ios::binary).write((char*)pr.data(),pr.size());
   fprintf(stderr,"bake complete\n");
 }
