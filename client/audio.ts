@@ -1,10 +1,11 @@
 import { raycastWorld } from '../shared/sim.ts';
 import { isWet } from '../shared/map.ts';
-import type { V3 } from '../shared/map.ts';
+import type { V3, GameMap } from '../shared/map.ts';
+import { WEAPONS } from '../shared/weapons.ts';
 
 /** All sounds are synthesised: no downloads, works offline. */
 export class Audio3D {
-  ctx:AudioContext|null=null; private master!:GainNode; private reverb!:ConvolverNode; private noise!:AudioBuffer; private ear:V3=[0,1.6,0];
+  ctx:AudioContext|null=null; private master!:GainNode; private reverb!:ConvolverNode; private noise!:AudioBuffer; private ear:V3=[0,1.6,0]; map:GameMap|null=null;
   start(){
     if(this.ctx){this.ctx.resume();return;}
     const c=this.ctx=new AudioContext();
@@ -36,13 +37,13 @@ export class Audio3D {
     let tail:AudioNode=g;
     if(pos){
       const d:V3=[pos[0]-this.ear[0],pos[1]-this.ear[1],pos[2]-this.ear[2]], l=Math.hypot(...d)||1;
-      if(raycastWorld(this.ear,[d[0]/l,d[1]/l,d[2]/l],l).t<l-0.3){const f=c.createBiquadFilter();f.type='lowpass';f.frequency.value=900;tail.connect(f);tail=f;}
+      if(this.map&&raycastWorld(this.map,this.ear,[d[0]/l,d[1]/l,d[2]/l],l).t<l-0.3){const f=c.createBiquadFilter();f.type='lowpass';f.frequency.value=900;tail.connect(f);tail=f;}
       const p=new PannerNode(c,{panningModel:'HRTF',distanceModel:'inverse',refDistance:2.5,rolloffFactor:1.1,positionX:pos[0],positionY:pos[1],positionZ:pos[2]});
       tail.connect(p); tail=p;
     }
     tail.connect(this.master);
     // containers' aisles and the walls read as more enclosed than the open centre
-    const s=c.createGain(); s.gain.value=send*(Math.abs((pos??this.ear)[2])>7?1.35:0.85); tail.connect(s).connect(this.reverb);
+    const s=c.createGain(); s.gain.value=send*(this.map?.indoor?1.3:0.4); tail.connect(s).connect(this.reverb);
     return g;
   }
   private burst(dest:AudioNode,t:number,dur:number,type:BiquadFilterType,freq:number,gain:number,q=0.7){
@@ -53,10 +54,19 @@ export class Audio3D {
     const c=this.ctx!; const o=c.createOscillator(); o.type=type; o.frequency.setValueAtTime(f0,t); o.frequency.exponentialRampToValueAtTime(Math.max(20,f1),t+dur);
     const g=c.createGain(); g.gain.setValueAtTime(gain,t); g.gain.exponentialRampToValueAtTime(0.001,t+dur); o.connect(g).connect(dest); o.start(t); o.stop(t+dur+0.02);
   }
-  shot(pos:V3|null){ if(!this.ctx)return; const t=this.ctx.currentTime, o=this.out(pos,0.55);
-    this.burst(o,t,0.16,'lowpass',3800,pos?1.5:0.75); this.burst(o,t,0.035,'highpass',2500,pos?1:0.5); this.tone(o,t,0.13,170,48,pos?1.2:0.65); }
+  shot(pos:V3|null,id='k2'){ if(!this.ctx)return; const t=this.ctx.currentTime, o=this.out(pos,0.55), w=WEAPONS[id]; const g=pos?1.4:0.72;
+    const big=id==='awm'||id==='k14'||id==='m870'||id==='deagle'||id==='revolver', small=id==='mp5'||id==='p90'||id==='glock'||id==='k5';
+    if(w?.kind==='rocket'){ this.burst(o,t,0.9,'lowpass',900,g*1.3); this.tone(o,t,0.5,120,40,g); return; }
+    this.burst(o,t,big?0.42:small?0.1:0.17,'lowpass',big?2400:small?5200:id==='ak47'?3000:3900,g*(big?1.35:1));
+    this.burst(o,t,0.035,'highpass',small?3400:2500,g*0.65); this.tone(o,t,big?0.28:0.12,big?130:id==='ak47'?150:small?240:180,big?32:50,g*(big?1.2:0.85)); }
+  boom(pos:V3){ if(!this.ctx)return; const t=this.ctx.currentTime, o=this.out(pos,0.8); this.burst(o,t,1.5,'lowpass',520,3.2); this.burst(o,t,0.25,'lowpass',3500,2); this.tone(o,t,0.9,90,24,2.4); }
+  swing(pos:V3|null){ if(!this.ctx)return; const t=this.ctx.currentTime; this.burst(this.out(pos,0.1),t,0.16,'bandpass',1900,0.7,1.4); }
+  toss(pos:V3|null){ if(!this.ctx)return; const t=this.ctx.currentTime; this.burst(this.out(pos,0.1),t,0.1,'bandpass',800,0.5,2); }
+  hiss(pos:V3){ if(!this.ctx)return; this.burst(this.out(pos,0.2),this.ctx.currentTime,2.5,'highpass',2600,0.45); }
+  ring(k:number){ if(!this.ctx)return; this.tone(this.master,this.ctx.currentTime,0.6+k*2.4,3900,3700,0.09*k+0.02); }
+  splash(pos:V3|null){ if(!this.ctx)return; this.burst(this.out(pos,0.2),this.ctx.currentTime,0.14,'bandpass',1800,0.4,1); }
   step(pos:V3|null,x:number,y:number,z:number){ if(!this.ctx)return; const t=this.ctx.currentTime, o=this.out(pos,0.25), v=pos?1.5:0.45;
-    if(y<0.05&&isWet(x,z)){this.burst(o,t,0.18,'bandpass',1500,0.5*v,1.2);this.burst(o,t+0.03,0.12,'highpass',3000,0.18*v);}
+    if(y<0.05&&this.map&&isWet(this.map,x,z)){this.burst(o,t,0.18,'bandpass',1500,0.5*v,1.2);this.burst(o,t+0.03,0.12,'highpass',3000,0.18*v);}
     else if(y>0.4){this.burst(o,t,0.09,'bandpass',420,0.8*v,2);this.tone(o,t,0.09,190,110,0.2*v,'triangle');}
     else{this.burst(o,t,0.085,'lowpass',650,0.7*v);this.burst(o,t+0.012,0.05,'bandpass',2600,0.09*v);} }
   impact(pos:V3){ if(!this.ctx)return; const o=this.out(pos,0.3),t=this.ctx.currentTime; this.burst(o,t,0.08,'bandpass',2200,0.6,2); }

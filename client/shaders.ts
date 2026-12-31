@@ -5,14 +5,14 @@ out vec3 vW; out vec3 vN; out vec2 vUv;
 #ifdef LIGHTMAP
 in vec2 uv2; out vec2 vUv2;
 #endif
-uniform float viewModel;
+uniform float viewModel, uvScale;
 void main(){
   mat4 M=modelMatrix;
   #ifdef USE_INSTANCING
   M=modelMatrix*instanceMatrix;
   #endif
   vec4 w=M*vec4(position,1.);
-  vW=w.xyz; vN=normalize(mat3(M)*normal); vUv=uv;
+  vW=w.xyz; vN=normalize(mat3(M)*normal); vUv=uv*uvScale;
   #ifdef LIGHTMAP
   vUv2=uv2;
   #endif
@@ -37,7 +37,7 @@ uniform vec3 sunDir,sunColor; uniform sampler2DShadow shadowStatic,shadowDynamic
 uniform vec3 lampPos[8]; uniform vec3 lampColor; uniform vec4 flash; // xyz position, w intensity
 uniform samplerCube envMap; uniform float envOn, viewModel;
 uniform sampler2D planarMap; uniform mat4 planarMatrix; uniform float planarOn;
-uniform vec4 puddles[6];
+uniform vec4 puddles[6]; uniform vec4 casters[4]; uniform vec4 ripples[8]; uniform vec3 roomMin,roomMax,envPos;
 uniform int shadowTaps;
 
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -60,10 +60,27 @@ float sunShadow(vec3 p,vec3 n){
   float a=hash(gl_FragCoord.xy)*6.283; mat2 R=mat2(cos(a),sin(a),-sin(a),cos(a));
   float sum=0.;
   for(int i=0;i<shadowTaps;i++){
-    vec2 o=R*POI[i]*0.0011;
+    vec2 o=R*POI[i]*0.0008;
     sum+=min(texture(shadowStatic,vec3(q.xy+o,q.z-.0006)),texture(shadowDynamic,vec3(q.xy+o,q.z-.0006)));
   }
   return sum/float(shadowTaps);
+}
+// analytic capsule shadow + contact occlusion, so bodies are grounded even out of the sun
+float bodyShadow(vec3 p,vec3 n){
+  float vis=1.; vec3 L=normalize(sunDir);
+  for(int i=0;i<4;i++){
+    if(casters[i].w<.5) continue;
+    vec3 c=casters[i].xyz; vec2 d=p.xz-c.xz; if(dot(d,d)>12.) continue;
+    float h=p.y-c.y;
+    float contact=n.y>.5&&h>-.15&&h<1.2 ? exp(-dot(d,d)*9.)*(1.-smoothstep(0.,1.2,h))*.55 : 0.;
+    vec3 q=vec3(c.x,c.y+clamp(h,.25,1.55),c.z)-p; float r=length(q);
+    float occ=clamp(dot(n,q/max(r,1e-3))*.6+.4,0.,1.)*min(1.,.07/(r*r+.02))*.5;
+    float sh=0.;
+    for(int k=0;k<5;k++){ vec3 s=c+vec3(0,.2+float(k)*.36,0)-p; float t=dot(s,L); if(t<=0.) continue;
+      float e=length(s-L*t); sh=max(sh,(1.-smoothstep(.1,.3+t*.1,e))*(1.-smoothstep(1.,4.,t))); }
+    vis*=1.-min(.85,contact+occ+sh*.75*step(.15,dot(n,L)));
+  }
+  return vis;
 }
 float D_GGX(float nh,float a){float a2=a*a,d=nh*nh*(a2-1.)+1.;return a2/(3.14159*d*d);}
 float V_Smith(float nv,float nl,float a){float a2=a*a;return .5/(nl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(nl*nl*(1.-a2)+a2)+1e-5);}
@@ -113,6 +130,9 @@ void main(){
     float water=smoothstep(.35,.8,wet+(.55-height)*.6)*wet;
     albedo*=mix(1.,.42,wet); rough=mix(rough,.04,water); rough=mix(rough,rough*.55,wet);
     N=normalize(mix(N,Ng,water*.97));
+    for(int i=0;i<8;i++){ if(ripples[i].w<=0.) continue; vec2 q=vW.xz-ripples[i].xy; float d=length(q), r=.15+ripples[i].z*1.1;
+      float wave=sin((d-r)*30.)*exp(-(d-r)*(d-r)*24.)*ripples[i].w*water;
+      N=normalize(N+vec3(q.x,0.,q.y)/max(d,.05)*wave*.3); }
   }
   #endif
   float nv=max(dot(N,V),1e-3), a=max(rough*rough,.012);
@@ -126,6 +146,9 @@ void main(){
   vec3 indirect=probeN_;
   #endif
   indirect*=ao;
+  #ifdef LIGHTMAP
+  indirect*=bodyShadow(vW,Ng);
+  #endif
   float sh=sunShadow(vW,Ng);
   float nl=max(dot(N,sunDir),0.);
   vec3 F=F_Schlick(f0,nv);
@@ -143,9 +166,9 @@ void main(){
   vec3 spec=vec3(0.); float fres=0.;
   if(envOn>.5){
     vec3 R=reflect(-V,N);
-    vec3 bmin=vec3(-20.,0.,-14.),bmax=vec3(20.,7.,14.);
+    vec3 bmin=roomMin,bmax=roomMax;
     vec3 t=max((bmax-vW)/R,(bmin-vW)/R); float d=min(min(t.x,t.y),t.z);
-    vec3 dir=vW+R*d-vec3(0.,2.6,3.5);
+    vec3 dir=vW+R*d-envPos;
     vec3 env=textureLod(envMap,dir,rough*7.5).rgb;
     vec2 ab=vec2(1.-rough,0.); float fz=pow(1.-nv,5.);
     vec3 Fr=f0+(max(vec3(1.-rough),f0)-f0)*fz;
@@ -155,7 +178,7 @@ void main(){
     #ifdef FLOOR
     if(planarOn>.5&&Ng.y>.9&&vW.y<.05){
       vec4 pc=planarMatrix*vec4(vW,1.);
-      vec2 puv=pc.xy/pc.w+N.xz*.03;
+      vec2 puv=pc.xy/pc.w+N.xz*.06;
       planarW=1.-smoothstep(.12,.55,rough);
       vec3 pr=textureLod(planarMap,puv,rough*9.).rgb;
       env=mix(env,pr,planarW); occ=mix(occ,1.,planarW);
@@ -210,7 +233,7 @@ void main(){
 }`;
 export const volFrag = depthHelpers+`
 precision highp sampler2DShadow;
-in vec2 vUv; out vec4 o; uniform sampler2DShadow shadowStatic,shadowDynamic; uniform mat4 shadowMatrix; uniform vec3 sunDir,sunColor; uniform int steps; uniform float time;
+in vec2 vUv; out vec4 o; uniform sampler2DShadow shadowStatic,shadowDynamic; uniform mat4 shadowMatrix; uniform vec3 sunDir,sunColor; uniform int steps; uniform float time,fogK,ceilY;
 void main(){
   vec3 vp=viewPos(vUv); vec3 cam=viewInv[3].xyz; vec3 wp=(viewInv*vec4(vp,1.)).xyz;
   vec3 d=wp-cam; float len=min(length(d),45.); d=normalize(d);
@@ -219,12 +242,12 @@ void main(){
   float sum=0.;
   for(int i=0;i<steps;i++){
     vec3 p=cam+d*t; t+=dt;
-    if(p.y>7.) continue;
+    if(p.y>ceilY) continue;
     vec4 s=shadowMatrix*vec4(p,1.); vec3 q=s.xyz/s.w*.5+.5;
     float dust=.7+.6*fract(sin(dot(floor(p*1.3+vec3(time*.05)),vec3(12.9,78.2,37.7)))*437.5);
     sum+=min(texture(shadowStatic,q),texture(shadowDynamic,q))*dt*mix(1.,dust,.25);
   }
-  o=vec4(sunColor*sum*phase*.011+vec3(.0007,.0009,.0012)*len,1.);
+  o=vec4(sunColor*sum*phase*fogK+vec3(.0007,.0009,.0012)*len*fogK*90.,1.);
 }`;
 export const compositeFrag = `
 in vec2 vUv; out vec4 o; uniform sampler2D tColor,tSpec,tNormal,tAO,tSSR,tVol,tDepth; uniform vec2 halfTexel; uniform float aoOn,ssrOn,volOn;
@@ -296,4 +319,21 @@ void main(){
   c=pow(c,vec3(1./2.2));
   c+=(fract(sin(dot(vUv*999.+time,vec2(12.9898,78.233)))*43758.5453)-.5)/160.;
   o=vec4(c,1.);
+}`;
+
+export const skyVert = `out vec3 vD; void main(){ vD=position; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`;
+export const skyFrag = `
+in vec3 vD; layout(location=0) out vec4 oColor; layout(location=1) out vec4 oNormal; layout(location=2) out vec4 oSpec;
+uniform vec3 skyColor,sunDir,sunColor; uniform float time;
+float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
+float fbm(vec2 p){float t=0.,a=.5;for(int i=0;i<5;i++){t+=a*n(p);p*=2.1;a*=.5;}return t;}
+void main(){
+  vec3 d=normalize(vD); float up=max(d.y,0.);
+  vec3 c=mix(skyColor*1.15+vec3(.6,.55,.5),skyColor*vec3(.42,.55,.8),pow(up,.45));
+  float cl=smoothstep(.45,.82,fbm(d.xz/(up+.12)*1.4+time*.004));
+  c=mix(c,vec3(4.6,4.5,4.4),cl*smoothstep(0.,.15,d.y)*.8);
+  float s=max(dot(d,sunDir),0.); c+=sunColor*(pow(s,900.)*4.+pow(s,8.)*.12);
+  if(d.y<0.) c=mix(c,vec3(.5,.45,.38),smoothstep(0.,-.2,d.y));
+  oColor=vec4(c,1.); oNormal=vec4(.5,.5,1.,1.); oSpec=vec4(0);
 }`;
